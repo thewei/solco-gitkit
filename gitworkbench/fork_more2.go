@@ -214,23 +214,10 @@ func (r *Runner) DeleteRemoteTag(ctx context.Context, root, remote, name string)
 // ---- worktrees -------------------------------------------------------------
 
 // RemoveWorktree deletes one linked work tree. The main work tree is never a
-// target, and Git itself refuses one with changes or a lock.
+// target, and Git itself refuses one with changes or a lock; RemoveWorktreeAs
+// (worktree_remove.go) is the way to deal with changes on purpose.
 func (r *Runner) RemoveWorktree(ctx context.Context, root, path string) error {
-	list, err := r.ListWorktrees(ctx, root)
-	if err != nil {
-		return err
-	}
-	for i, wt := range list {
-		if wt.Path != path {
-			continue
-		}
-		if i == 0 {
-			return refusal("worktree", "the main work tree cannot be removed")
-		}
-		_, err := r.Mutate(ctx, root, "worktree", "remove", "--", path)
-		return err
-	}
-	return refusal("worktree", "%q is not a work tree of this repository", path)
+	return r.RemoveWorktreeAs(ctx, root, path, WorktreeRemoveClean)
 }
 
 // ---- conflict resolution ---------------------------------------------------
