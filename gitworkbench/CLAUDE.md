@@ -36,6 +36,7 @@ Git workbench 是 Solco 家族（Solco 与 Solco Git）共用的本地 Git 域�
 - `stash_modes.go`：`StashPushMode`（`StashStaged` = `stash push --staged`，无暂存即拒；`StashKeepIndex` = `--keep-index -u`，干净树即拒）；`stash_modes_test.go`。
 - `commit_authors_test.go`：`CommitDraft.CoAuthors`（`Name <email>`，去重，换行或尾随文字即拒，`Co-authored-by` 追加在正文后，用 git 自己的 trailers 解析核对）与 `ResetAuthor`（`--reset-author`，只在 Amend 时有效）。
 - `fork_more.go` 另有 `CompareCommits`（两个提交互相比较，`DiffBase` 为 full..full，与单个提交的审阅同形）。
+- `worktree_remove.go`：删除 worktree 前先读（`InspectWorktreeRemoval`：改动文件数 / 未跟踪数 / detached 的提交是否只在这里）与三种删法（`RemoveWorktreeAs`：`WorktreeRemoveClean` = Git 自己的规则、`WorktreeRemoveStash` = 含未跟踪先 stash 再删、`WorktreeRemoveDiscard` = `--force`）；`RemoveWorktree` 即 Clean；`worktree_remove_test.go`（真实仓库）。
 - `fork_more2.go`：Fork 第三批域能力（Pull ff/merge/rebase、FetchAll(+prune)、MergeSquash、CheckoutDetached、RestoreFile、ApplyPatch、CreateTagAnnotated、DeleteRemoteTag、RemoveWorktree、UnmergedPaths/ResolveConflict、Reflog、Add/RemoveSubmodule、StashPushPaths/StashClear、ParseWebRepo/CommitURL；冲突型集成动作失败即回滚并带冲突文件，Commit 增 NoVerify/SignOff）。
 - `autostash.go`：WithAutostash（Fork 的 Stash and reapply：stash -u → 动作 → pop；动作失败且不在半路则立即还原，半路/重放冲突则保留 stash）+ LocalChangesBlocked（识别"被本地改动挡住"的 Git 拒绝）
 - `stash_rename.go`：StashRename——同树同父重建带新留言的 stash 提交 → `stash store` → 丢旧条目（先存后丢）；StashList 现读 reflog 留言（`%gs`），改名可见
@@ -45,8 +46,8 @@ Git workbench 是 Solco 家族（Solco 与 Solco Git）共用的本地 Git 域�
 - `line_patch_test.go`：真实 Git 回归（多 hunk 偏移、反向取消、无换行标记、空选区拒绝）。
 - `blob.go`：`BlobSize`/`ReadBlob`（`cat-file -s` / `cat-file blob`，带上限、拒绝选项形态的规格），供 diff 卡片预览二进制两侧。
 - `blob_test.go`：真实 Git 回归（HEAD/索引大小与字节、超限拒绝、非法规格拒绝）。
-- `commit_graph.go`：`ListCommitGraph`（--branches/--remotes/--tags + HEAD、--date-order、--decorate=full 的真实 %D 装饰，隐藏 ref 走 Git 原生 --exclude，stash/notes 不入图）、`ResolveCommit`（完整 ref→提交，拒绝非 refs/ 名）、`CommitByHash`、`GraphPosition`（commit 在图谱里的行号，窗口据此精确扩大；MaxGraphLimit 2 万）、`CommitRef`。
-- `commit_graph_test.go`：真实仓库回归（全分支、装饰、隐藏只去独占提交、HEAD 恒显示、守卫）。
+- `commit_graph.go`：`ListCommitGraph`（--branches/--remotes/--tags + HEAD、--date-order、--decorate=full 的真实 %D 装饰，隐藏 ref 走 Git 原生 --exclude，stash/notes 不入图）、`ResolveCommit`（完整 ref→提交，拒绝非 refs/ 名）、`CommitByHash`、`CountCommitGraph`（同一张图的真实总条数，rev-list --count，不看 Limit，列表据此写「已载 N / 共 M」）、`GraphPosition`（commit 在图谱里的行号，窗口据此精确扩大；MaxGraphLimit 2 万）、`CommitRef`。
+- `commit_graph_test.go`：真实仓库回归（全分支、装饰、隐藏只去独占提交、HEAD 恒显示、守卫、总条数不受窗口限制且随隐藏表变化）。
 - `commit_parents_test.go`：真实 Git 提交父 SHA 读取回归，支持历史图谱连接。
 - `patch.go`：Diff/hunk 补丁构建和应用。
 - `repository.go`：Git 仓库元数据读取。

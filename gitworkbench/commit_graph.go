@@ -10,7 +10,7 @@ import (
 
 /**
  * [INPUT]: 一个仓库根、条数上限与「在图里隐藏」的完整 ref 名集合
- * [OUTPUT]: ListCommitGraph（所有分支/远程/标签 + HEAD 的日期序历史，隐藏的 ref 用 Git 原生 --exclude 排除，每个提交带真实 %D 装饰）、ResolveCommit（ref → 提交哈希）、CommitByHash（单提交元数据）、CommitRef
+ * [OUTPUT]: CountCommitGraph（同一张图的真实总条数：rev-list --count，不受 Limit 限制，列表据此如实写「已载 N / 共 M」）、ListCommitGraph（所有分支/远程/标签 + HEAD 的日期序历史，隐藏的 ref 用 Git 原生 --exclude 排除，每个提交带真实 %D 装饰）、ResolveCommit（ref → 提交哈希）、CommitByHash（单提交元数据）、CommitRef
  * [POS]: Commits 视图图谱的唯一读取入口；只读，所有可见性由 Git 自己判定，不在客户端推断可达性
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -59,6 +59,21 @@ const commitFormat = "--format=%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%P%x1f%D"
 // which the lane projection relies on). Stashes and notes stay out.
 func (r *Runner) ListCommitGraph(ctx context.Context, root string, q GraphQuery) ([]CommitInfo, error) {
 	return r.readCommits(ctx, root, q.Limit, graphRevs(q)...)
+}
+
+// CountCommitGraph is how many commits the graph holds in all, whatever its
+// Limit: the same revisions ListCommitGraph reads, counted by Git itself, so
+// the list can say "400 of 5,321" and mean it.
+func (r *Runner) CountCommitGraph(ctx context.Context, root string, q GraphQuery) (int, error) {
+	out, err := r.Read(ctx, root, append([]string{"rev-list", "--count"}, graphRevs(q)...)...)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, &Error{Class: ErrStaleState, OpClass: OpRead, Op: "rev-list", err: fmt.Errorf("unreadable commit count %q", strings.TrimSpace(string(out)))}
+	}
+	return n, nil
 }
 
 // GraphPosition is the 0-based row a commit has in the graph ListCommitGraph

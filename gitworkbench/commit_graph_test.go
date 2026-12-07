@@ -7,7 +7,7 @@ import (
 
 /**
  * [INPUT]: 真实临时仓库（主线 + 两条分支 + 标签 + stash）
- * [OUTPUT]: 全分支日期序图谱、--exclude 隐藏只去掉独占提交、真实装饰解析、ResolveCommit/CommitByHash 守卫
+ * [OUTPUT]: CountCommitGraph 真实总条数（不受 Limit 限制、随隐藏表变化）、全分支日期序图谱、--exclude 隐藏只去掉独占提交、真实装饰解析、ResolveCommit/CommitByHash 守卫
  * [POS]: commit_graph.go 回归
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -206,5 +206,40 @@ func TestGraphPositionMatchesTheGraphRows(t *testing.T) {
 	f1 := strings.TrimSpace(runGit(t, root, "rev-parse", "feature"))
 	if got, _ := r.GraphPosition(ctx, root, GraphQuery{Hidden: []string{RefHeadsPrefix + "feature"}}, f1); got != -1 {
 		t.Fatalf("hidden branch tip must be out of the graph, got %d", got)
+	}
+}
+
+func TestCountCommitGraphCountsEveryCommitAndHonoursHidden(t *testing.T) {
+	root, r := tempRepo(t)
+	ctx, cancel := opCtx(t)
+	defer cancel()
+	base := runGit(t, root, "rev-parse", "--abbrev-ref", "HEAD")
+	commitFile(t, root, "b.txt", "b\n", "second")
+	runGit(t, root, "checkout", "-q", "-b", "side")
+	commitFile(t, root, "c.txt", "c\n", "side one")
+	commitFile(t, root, "d.txt", "d\n", "side two")
+	runGit(t, root, "tag", "v1")
+	runGit(t, root, "checkout", "-q", strings.TrimSpace(base))
+
+	total, err := r.CountCommitGraph(ctx, root, GraphQuery{})
+	if err != nil || total != 4 {
+		t.Fatalf("1 initial + second + 2 on side = 4, got %d (%v)", total, err)
+	}
+	// The count ignores the window the list reads…
+	listed, err := r.ListCommitGraph(ctx, root, GraphQuery{Limit: 2})
+	if err != nil || len(listed) != 2 {
+		t.Fatalf("a window of 2 lists 2, got %d (%v)", len(listed), err)
+	}
+	if again, _ := r.CountCommitGraph(ctx, root, GraphQuery{Limit: 2}); again != 4 {
+		t.Fatalf("the count is the whole graph, not the window: %d", again)
+	}
+	// …and follows the hide list exactly as the list does. The tag still
+	// reaches the side commits, so hiding the branch alone changes nothing;
+	// hiding both does.
+	if n, _ := r.CountCommitGraph(ctx, root, GraphQuery{Hidden: []string{RefHeadsPrefix + "side"}}); n != 4 {
+		t.Fatalf("the tag keeps the side commits in the graph: %d", n)
+	}
+	if n, _ := r.CountCommitGraph(ctx, root, GraphQuery{Hidden: []string{RefHeadsPrefix + "side", RefTagsPrefix + "v1"}}); n != 2 {
+		t.Fatalf("hiding the branch and its tag leaves 2, got %d", n)
 	}
 }
