@@ -111,3 +111,36 @@ func TestFilterCommitsTakesAPathLiterally(t *testing.T) {
 		t.Errorf("the file with a star in its name: %q err=%v", subjectsOf(got), err)
 	}
 }
+
+// An author keeps the commits whose name or email contains the text, ignoring
+// case and taking it literally ("a.b" is not a pattern).
+func TestFilterCommitsByAuthor(t *testing.T) {
+	ctx := context.Background()
+	root, r := tempRepo(t)
+	commitAll(t, root, "one.txt", "1\n", "by the default author")
+	writeRepoFile(t, root, "two.txt", "2\n")
+	mustRunGit(t, root, "add", "--", "two.txt")
+	mustRunGit(t, root, "commit", "-qm", "by ann", "--author", "Ann Lee <ann.lee@example.com>")
+	for _, c := range []struct {
+		name string
+		f    CommitFilter
+		want string
+	}{
+		{"a name, any case", CommitFilter{Author: "ann l"}, "by ann"},
+		{"an email part", CommitFilter{Author: "LEE@example"}, "by ann"},
+		{"literal, not a pattern", CommitFilter{Author: "a.n"}, ""},
+		{"nobody", CommitFilter{Author: "nobody"}, ""},
+		{"author with a path", CommitFilter{Author: "ann", Path: "one.txt"}, ""},
+	} {
+		got, err := r.FilterCommits(ctx, root, c.f)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if s := subjectsOf(got); s != c.want {
+			t.Errorf("%s: %q, want %q", c.name, s, c.want)
+		}
+	}
+	if !(CommitFilter{Author: "ann"}).Active() {
+		t.Error("an author narrows the list")
+	}
+}

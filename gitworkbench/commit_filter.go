@@ -3,12 +3,13 @@ package gitworkbench
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 )
 
 /**
  * [INPUT]: Runner.Read、commitFormat / parseCommits / graphRevs（commit_graph.go）、cleanRelPath
- * [OUTPUT]: CommitFilter 与 FilterCommits：按路径、日期区间、范围（所有分支 / 仅当前分支）由 Git 自己筛提交，返回与图谱同形的 CommitInfo
+ * [OUTPUT]: CommitFilter 与 FilterCommits：按路径、作者（名字或邮箱含该文字，不分大小写、按字面）、日期区间、范围（所有分支 / 仅当前分支）由 Git 自己筛提交，返回与图谱同形的 CommitInfo
  * [POS]: 2026-11-12 决定第 (14) 条的内核（提交过滤）；客户端的文字搜索仍只在已读入的窗口里筛，这里是 Git 一侧的查询，所以不受窗口大小限制，只受 Limit 限制
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -22,6 +23,9 @@ type CommitFilter struct {
 	// Since and Until are whole days, YYYY-MM-DD, both ends included; either may
 	// be empty. They compare the commit date.
 	Since, Until string
+	// Author keeps the commits whose author name or email contains this text
+	// (case-insensitive, taken literally).
+	Author string
 	// CurrentBranchOnly reads HEAD's history instead of every branch, remote and
 	// tag the graph shows.
 	CurrentBranchOnly bool
@@ -34,7 +38,7 @@ const commitFilterDay = "2006-01-02"
 
 // Active says whether the filter narrows anything.
 func (f CommitFilter) Active() bool {
-	return f.Path != "" || f.Since != "" || f.Until != "" || f.CurrentBranchOnly
+	return f.Path != "" || f.Author != "" || f.Since != "" || f.Until != "" || f.CurrentBranchOnly
 }
 
 // FilterCommits asks Git for the commits that pass the filter, newest first.
@@ -66,6 +70,9 @@ func (r *Runner) FilterCommits(ctx context.Context, root string, f CommitFilter)
 	}
 	if f.Until != "" {
 		args = append(args, "--until="+f.Until+" 23:59:59")
+	}
+	if author := strings.TrimSpace(f.Author); author != "" {
+		args = append(args, "--author="+author, "--regexp-ignore-case", "--fixed-strings")
 	}
 	if f.CurrentBranchOnly {
 		args = append(args, "HEAD")
