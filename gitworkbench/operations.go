@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -586,16 +587,39 @@ func (r *Runner) CommitMessage(ctx context.Context, root, hash string) (string, 
 // first parent (or the empty tree for a root commit). Review-only: the
 // staged/unstaged sides and the worktree do not apply.
 func (r *Runner) CommitSnapshot(ctx context.Context, root, hash string) (*ChangesSnapshot, error) {
-	if _, err := r.Read(ctx, root, "rev-parse", "--verify", "--quiet", hash+"^{commit}"); err != nil {
-		return nil, &Error{Class: ErrStaleState, OpClass: OpRead, Op: "show",
-			err: fmt.Errorf("%q is not a commit", hash)}
+	// One process proves the hash is a commit and names its first parent.
+	_, parents, err := r.commitParents(ctx, root, hash, "show")
+	if err != nil {
+		return nil, err
 	}
+	return r.commitSnapshotFrom(ctx, root, hash, parents)
+}
+
+// commitParents asks Git for a commit's full name and parents in one process
+// (`rev-list --parents -n 1`), which also refuses anything that is not a
+// commit. A name that could be read as an option is refused first.
+func (r *Runner) commitParents(ctx context.Context, root, hash, op string) (full string, parents []string, err error) {
+	notCommit := &Error{Class: ErrStaleState, OpClass: OpRead, Op: op, err: fmt.Errorf("%q is not a commit", hash)}
+	if hash == "" || strings.HasPrefix(hash, "-") {
+		return "", nil, notCommit
+	}
+	out, rerr := r.Read(ctx, root, "rev-list", "--parents", "-n", "1", hash, "--")
+	fields := strings.Fields(string(out))
+	if rerr != nil || len(fields) == 0 {
+		return "", nil, notCommit
+	}
+	return fields[0], fields[1:], nil
+}
+
+// commitSnapshotFrom is CommitSnapshot after the parents are known.
+func (r *Runner) commitSnapshotFrom(ctx context.Context, root, hash string, parents []string) (*ChangesSnapshot, error) {
 	snap := &ChangesSnapshot{Root: root, Head: hash, Signature: hash, GeneratedAt: r.now()}
 
 	// The first parent, or the empty tree for a root commit.
-	parent, perr := r.Read(ctx, root, "rev-parse", "--verify", "--quiet", hash+"^")
-	from := strings.TrimSpace(string(parent))
-	if perr != nil || from == "" {
+	from := ""
+	if len(parents) > 0 {
+		from = parents[0]
+	} else {
 		from = emptyTreeID(ctx, r, root)
 	}
 	rangeArg := from + ".." + hash
@@ -641,14 +665,23 @@ func (r *Runner) StashSnapshot(ctx context.Context, root, hash string) (*Changes
 
 // rangeFiles reads the changed files of one from..to range for a review.
 func (r *Runner) rangeFiles(ctx context.Context, root, rangeArg string, budget *snapshotBudget) (files []ChangeFile, adds, dels int, truncated bool, err error) {
-	ns, err := r.Read(ctx, root, "diff", "--name-status", "-z", "-M", rangeArg)
-	if err != nil {
-		return nil, 0, 0, false, err
+	// The two listings are independent reads: run them together. The line
+	// counts say which files are too big to read with the rest, so the patch
+	// waits for both.
+	var ns, nsStats []byte
+	var nsErr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		nsStats, _ = r.Read(ctx, root, "diff", "--numstat", "-z", "-M", rangeArg)
+	}()
+	ns, nsErr = r.Read(ctx, root, "diff", "--name-status", "-z", "-M", rangeArg)
+	wg.Wait()
+	if nsErr != nil {
+		return nil, 0, 0, false, nsErr
 	}
 	entries := parseNameStatusZ(ns)
-
-	// Line counts first: they say which files are too big to read with the rest.
-	nsStats, _ := r.Read(ctx, root, "diff", "--numstat", "-z", "-M", rangeArg)
 	numstat := parseNumstatZ(nsStats)
 	patch, whole, err := r.readDiff(ctx, root, largeDiffExcludes(entries, numstat),
 		"diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-U3",
