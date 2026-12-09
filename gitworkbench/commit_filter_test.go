@@ -66,6 +66,10 @@ func TestFilterCommitsByPathDatesAndScope(t *testing.T) {
 		{"path and dates", CommitFilter{Path: "a.txt", Since: "2026-02-01"}, "c3"},
 		{"a hidden branch stays hidden", CommitFilter{Hidden: []string{"refs/heads/side"}}, "c4,c3,c2b,c2,c1,initial"},
 		{"limit", CommitFilter{Limit: 2}, "c4,c3"},
+		{"one branch by its full name", CommitFilter{Ref: "refs/heads/side"}, "s1,c2,c1,initial"},
+		{"one branch by its short name", CommitFilter{Ref: "side"}, "s1,c2,c1,initial"},
+		{"one branch beats current-only", CommitFilter{Ref: "side", CurrentBranchOnly: true}, "s1,c2,c1,initial"},
+		{"one branch with a path and a date", CommitFilter{Ref: "side", Path: "b.txt", Since: "2026-02-01"}, "c2"},
 	} {
 		got, err := r.FilterCommits(ctx, root, c.f)
 		if err != nil {
@@ -88,12 +92,15 @@ func TestFilterCommitsRefusesBeforeGitRuns(t *testing.T) {
 		"outside the repository": {Path: "../x"},
 		"the root itself":        {Path: "."},
 		"an option for a path":   {Path: "--all"},
+		"an option for a ref":    {Ref: "--all"},
+		"a ref that is not":      {Ref: "refs/heads/nope"},
+		"a ref that is a blob":   {Ref: "HEAD:a.txt"},
 	} {
 		if _, err := r.FilterCommits(ctx, root, f); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if !(CommitFilter{Path: "a"}).Active() || !(CommitFilter{CurrentBranchOnly: true}).Active() || !(CommitFilter{Since: "2026-01-01"}).Active() || !(CommitFilter{Until: "2026-01-01"}).Active() || (CommitFilter{Hidden: []string{"x"}, Limit: 5}).Active() {
+	if !(CommitFilter{Path: "a"}).Active() || !(CommitFilter{CurrentBranchOnly: true}).Active() || !(CommitFilter{Since: "2026-01-01"}).Active() || !(CommitFilter{Until: "2026-01-01"}).Active() || !(CommitFilter{Ref: "x"}).Active() || (CommitFilter{Hidden: []string{"x"}, Limit: 5}).Active() {
 		t.Error("Active() misreports what narrows the list")
 	}
 }
